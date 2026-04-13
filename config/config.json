@@ -1,0 +1,25 @@
+{
+    "emulator": {
+        "device_id": "emulator-5554",
+        "adb_path": "adb",
+        "wait_timeout": 60
+    },
+    "dynamic_analysis": {
+        "use_frida": false,
+        "interaction_duration": 60,
+        "monkey_events": 500
+    },
+    "behavioral_modeling": {
+        "n_gram_size": 3,
+        "max_sequences": 1000
+    },
+    "anomaly_detection": {
+        "model_type": "isolation_forest",
+        "contamination": 0.1,
+        "model_path": "models/anomaly_detector.pkl"
+    },
+    "logging": {
+        "level": "INFO",
+        "log_file": "logs/analysis.log"
+    }
+}
