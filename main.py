@@ -1,6 +1,8 @@
 from datetime import datetime
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import time
 import typer
 
@@ -10,6 +12,7 @@ from modules import (
     explainability,
     sequence_model,
     static_analysis,
+    threat_intel,
 )
 
 
@@ -63,7 +66,13 @@ def analyze(apk_path: str, save_results: bool = True):
         analysis_results["detection"] = verdict
         time.sleep(0.5)
 
-        typer.echo("\n[5] Explainability & Reporting")
+        typer.echo("\n[5] Threat Intelligence (The Global Brain)")
+        ips = static_data.get("network_indicators", {}).get("ips", [])
+        intel_report = threat_intel.run_intel_report(apk_path, ips=ips)
+        analysis_results["threat_intel"] = intel_report
+        time.sleep(0.5)
+
+        typer.echo("\n[6] Explainability & Reporting")
         report = explainability.generate(verdict, static_data)
         analysis_results["report_text"] = report
 
@@ -246,6 +255,60 @@ def list_results():
         typer.echo(f"   Time: {timestamp}")
         typer.secho(f"   Verdict: {verdict} (Score: {score})", fg=color)
         typer.echo(f"   File: {file_path.name}\n")
+
+
+@app.command()
+def doctor():
+    """Check if the environment and connected device are ready for analysis."""
+    typer.secho("\n🩺 Running System & Device Diagnostics...", fg=typer.colors.CYAN, bold=True)
+    
+    # 1. Local Tool Check
+    typer.echo("\n[Local Tools]")
+    tools = ["apktool", "jadx", "adb", "tshark"]
+    for tool in tools:
+        path = shutil.which(tool)
+        status = "✓" if path else "✗"
+        color = typer.colors.GREEN if path else typer.colors.RED
+        typer.echo(f"  {typer.style(status, fg=color)} {tool.ljust(10)} : {path or 'Not Found'}")
+
+    # 2. Device Check
+    typer.echo("\n[Connected Device]")
+    try:
+        result = subprocess.run(["adb", "devices"], capture_output=True, text=True)
+        devices = [line for line in result.stdout.strip().split("\n")[1:] if "device" in line]
+        
+        if not devices:
+            typer.secho("  ✗ No device detected via ADB. Connect your phone!", fg=typer.colors.RED)
+            return
+
+        typer.secho(f"  ✓ Device detected: {devices[0]}", fg=typer.colors.GREEN)
+
+        # Check for Root
+        root_check = subprocess.run(["adb", "shell", "su -c 'id'"], capture_output=True, text=True)
+        if "uid=0" in root_check.stdout:
+            typer.secho("  ✓ Root Access     : Granted", fg=typer.colors.GREEN)
+        else:
+            typer.secho("  ✗ Root Access     : Denied or Not Available", fg=typer.colors.YELLOW)
+
+        # Check for Frida Server
+        frida_check = subprocess.run(["adb", "shell", "ps | grep frida-server"], capture_output=True, text=True)
+        if "frida-server" in frida_check.stdout:
+            typer.secho("  ✓ Frida Server    : Running", fg=typer.colors.GREEN)
+        else:
+            typer.secho("  ✗ Frida Server    : Not Running (Run 'su -c /data/local/tmp/frida-server &')", fg=typer.colors.YELLOW)
+
+        # Check for tcpdump
+        tcpdump_check = subprocess.run(["adb", "shell", "which tcpdump || ls /data/local/tmp/tcpdump"], capture_output=True, text=True)
+        if tcpdump_check.stdout.strip():
+            typer.secho("  ✓ tcpdump         : Found", fg=typer.colors.GREEN)
+        else:
+            typer.secho("  ✗ tcpdump         : Not Found on device", fg=typer.colors.RED)
+
+    except Exception as e:
+        typer.echo(f"  ✗ Error checking device: {e}")
+
+    typer.echo("\n" + "="*40)
+    typer.echo("Diagnostics Complete.")
 
 
 @app.command()

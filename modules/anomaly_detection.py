@@ -56,11 +56,15 @@ def _rule_based_detection(sequences: list[tuple]) -> dict:
         ("ACCESS_LOCATION", "CONNECT_REMOTE_SERVER"),
         ("ACCESS_CAMERA", "CONNECT_NETWORK"),
         ("ACCESS_PHONE_STATE", "CONNECT_NETWORK"),
+        # New Frida patterns
+        ("FRIDA_SMS", "FRIDA_NETWORK"),
+        ("FRIDA_FILE", "FRIDA_NETWORK"),
+        ("FRIDA_SHELL", "FRIDA_NETWORK"),
     ]
 
     # Check if any suspicious pattern exists
     for seq in sequences:
-        if seq in suspicious_patterns:
+        if any(set(pattern).issubset(set(seq)) for pattern in suspicious_patterns):
             # Calculate confidence based on how many times it appears
             count = sequences.count(seq)
             score = min(0.70 + (count * 0.05), 0.99)
@@ -95,24 +99,32 @@ def _heuristic_detection(sequences: list[tuple]) -> dict:
     all_events = " ".join(seq_strings)
 
     # Check for data access + network combinations
-    if "CONTACTS" in all_events and "CONNECT" in all_events:
+    if ("CONTACTS" in all_events or "FRIDA_FILE" in all_events) and ("CONNECT" in all_events or "FRIDA_NETWORK" in all_events):
         score += 0.25
-        indicators.append("Contacts access with network activity")
+        indicators.append("Sensitive data access with network activity")
 
-    if "LOCATION" in all_events and "CONNECT" in all_events:
+    if ("LOCATION" in all_events) and ("CONNECT" in all_events or "FRIDA_NETWORK" in all_events):
         score += 0.20
         indicators.append("Location access with network activity")
 
-    if "SMS" in all_events and "CONNECT" in all_events:
-        score += 0.30
-        indicators.append("SMS access with network activity")
+    if ("SMS" in all_events or "FRIDA_SMS" in all_events) and ("CONNECT" in all_events or "FRIDA_NETWORK" in all_events):
+        score += 0.35
+        indicators.append("SMS activity with network activity")
 
-    if "CAMERA" in all_events and "NETWORK" in all_events:
+    if ("CAMERA" in all_events) and ("NETWORK" in all_events or "FRIDA_NETWORK" in all_events):
         score += 0.15
         indicators.append("Camera access with network activity")
 
+    if "FRIDA_CRYPTO" in all_events:
+        score += 0.10
+        indicators.append("Cryptographic operations detected via Frida")
+
+    if "FRIDA_SHELL" in all_events:
+        score += 0.20
+        indicators.append("Suspicious shell command execution via Frida")
+
     # Check for high network activity
-    network_count = sum(1 for s in seq_strings if "CONNECT" in s or "NETWORK" in s)
+    network_count = sum(1 for s in seq_strings if "CONNECT" in s or "NETWORK" in s or "FRIDA_NETWORK" in s)
     if network_count > 5:
         score += 0.10
         indicators.append(f"High network activity ({network_count} events)")
