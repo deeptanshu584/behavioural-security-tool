@@ -4,11 +4,15 @@ import subprocess
 import threading
 import time
 
+import frida
+from modules import frida_scripts, ui_fuzzer
+
 # Global variables for trace collection
 _traces = []
 _is_collecting = False
 _logcat_process = None
-
+_frida_session = None
+_pcap_process = None
 
 def run(apk_path: str) -> list[str]:
     """
@@ -20,11 +24,11 @@ def run(apk_path: str) -> list[str]:
     Returns:
         list: Behavioral event traces
     """
-    print("→ Simulating execution via ADB / Emulator.")
+    print("→ Simulating execution via ADB / Phone.")
 
-    # Check if emulator is available
+    # Check if device is available
     if not _check_emulator():
-        print("  ⚠ No emulator detected. Using mock data.")
+        print("  ⚠ No device detected. Using mock data.")
         return _get_mock_traces()
 
     try:
@@ -47,9 +51,10 @@ def run(apk_path: str) -> list[str]:
             print("  ⚠ Installation failed. Using mock data.")
             return _get_mock_traces()
 
-        # Start trace collection
-        print("  → Starting trace collection...")
-        _start_trace_collection()
+        # Start trace collection (Logcat + Frida + PCAP)
+        print("  → Starting collection suite (Logcat + Frida + PCAP)...")
+        _start_pcap_capture()
+        _start_trace_collection(package_name)
 
         # Launch app
         print("  → Launching app...")
@@ -57,11 +62,12 @@ def run(apk_path: str) -> list[str]:
         time.sleep(2)
 
         # Simulate user interactions
-        print("  → Simulating user interactions...")
+        print("  → Simulating user interactions (30s)...")
         _simulate_interactions(package_name, duration=30)
 
         # Stop trace collection
-        print("  → Collecting traces...")
+        print("  → Collecting all data...")
+        _stop_pcap_capture(package_name)
         traces = _stop_trace_collection()
 
         # Uninstall app
@@ -76,6 +82,54 @@ def run(apk_path: str) -> list[str]:
         print(f"  ✗ Error during dynamic analysis: {str(e)}")
         _cleanup()
         return _get_mock_traces()
+
+def _start_pcap_capture():
+    """Start tcpdump on the device to capture network traffic"""
+    global _pcap_process
+    try:
+        # Clear any old pcap on device
+        subprocess.run(["adb", "shell", "rm", "/data/local/tmp/traffic.pcap"], capture_output=True)
+        
+        # Start tcpdump in background
+        # Note: requires tcpdump to be on the device in /data/local/tmp/ or system path
+        # We try both common paths
+        cmd = "su -c 'tcpdump -i any -p -s 0 -w /data/local/tmp/traffic.pcap'"
+        _pcap_process = subprocess.Popen(
+            ["adb", "shell", cmd],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE
+        )
+        print("    ✓ Network capture started (tcpdump)")
+    except Exception as e:
+        print(f"    ⚠ Could not start network capture: {e}")
+
+def _stop_pcap_capture(package_name: str):
+    """Stop tcpdump and pull the PCAP file"""
+    global _pcap_process
+    try:
+        # Kill tcpdump on device
+        subprocess.run(["adb", "shell", "su -c 'pkill tcpdump'"], capture_output=True)
+        if _pcap_process:
+            _pcap_process.terminate()
+            _pcap_process = None
+        
+        # Create results directory
+        results_dir = Path("results/pcaps")
+        results_dir.mkdir(parents=True, exist_ok=True)
+        
+        pcap_path = results_dir / f"{package_name}_traffic.pcap"
+        
+        # Pull pcap file
+        time.sleep(1) # Wait for tcpdump to flush buffer
+        result = subprocess.run(["adb", "pull", "/data/local/tmp/traffic.pcap", str(pcap_path)], capture_output=True)
+        
+        if result.returncode == 0:
+            print(f"    ✓ Traffic saved to: {pcap_path}")
+        else:
+            print("    ⚠ Failed to pull PCAP file from device")
+            
+    except Exception as e:
+        print(f"    ⚠ Error stopping PCAP capture: {e}")
 
 
 def _check_emulator() -> bool:
@@ -182,39 +236,13 @@ def _launch_app(package_name: str):
 
 
 def _simulate_interactions(package_name: str, duration: int = 30):
-    """Simulate user interactions using adb monkey"""
+    """Simulate user interactions using the intelligent UI fuzzer"""
     try:
-        num_events = duration * 5  # ~5 events per second
-
-        subprocess.run(
-            [
-                "adb",
-                "shell",
-                "monkey",
-                "-p",
-                package_name,
-                "--throttle",
-                "200",
-                "--pct-touch",
-                "40",
-                "--pct-motion",
-                "20",
-                "--pct-nav",
-                "20",
-                "--pct-majornav",
-                "10",
-                "--pct-syskeys",
-                "5",
-                "--pct-anyevent",
-                "5",
-                "-v",
-                str(num_events),
-            ],
-            capture_output=True,
-            timeout=duration + 10,
-        )
-    except Exception:
-        pass
+        ui_fuzzer.run_intelligent_fuzzer(package_name, duration=duration)
+    except Exception as e:
+        print(f"    ⚠ UI Fuzzer failed: {e}. Falling back to random taps.")
+        # Fallback to a single random monkey burst if intelligent fuzzer fails
+        subprocess.run(["adb", "shell", "monkey", "-p", package_name, "100"], capture_output=True)
 
 
 def _uninstall_apk(package_name: str):
@@ -227,9 +255,9 @@ def _uninstall_apk(package_name: str):
         pass
 
 
-def _start_trace_collection():
-    """Start collecting logcat traces in background"""
-    global _is_collecting, _traces, _logcat_process
+def _start_trace_collection(package_name: str = None, enable_ssl_bypass: bool = True, enable_stealth_mode: bool = True):
+    """Start collecting logcat and Frida traces in background"""
+    global _is_collecting, _traces, _logcat_process, _frida_session
 
     _is_collecting = True
     _traces = []
@@ -240,6 +268,40 @@ def _start_trace_collection():
     # Start logcat collection thread
     thread = threading.Thread(target=_collect_logcat, daemon=True)
     thread.start()
+
+    # Start Frida collection if package name is provided
+    if package_name:
+        try:
+            # Try to get USB device (works for real devices and many emulators)
+            device = frida.get_usb_device(timeout=5)
+            
+            # Spawn the process
+            pid = device.spawn([package_name])
+            _frida_session = device.attach(pid)
+            
+            # Load standard instrumentation
+            script = _frida_session.create_script(frida_scripts.FRIDA_JS)
+            script.on('message', _on_frida_message)
+            script.load()
+            script.exports_sync.start()
+
+            # Load SSL Pinning Bypass if enabled
+            if enable_ssl_bypass:
+                bypass_script = _frida_session.create_script(frida_scripts.SSL_BYPASS_JS)
+                bypass_script.load()
+                print("    ✓ SSL Pinning Bypass injected")
+
+            # Load Stealth Mode (Anti-Analysis) if enabled
+            if enable_stealth_mode:
+                stealth_script = _frida_session.create_script(frida_scripts.STEALTH_MODE_JS)
+                stealth_script.load()
+                print("    ✓ Stealth Mode (Anti-Analysis Evasion) active")
+            
+            # Resume the process after instrumentation is loaded
+            device.resume(pid)
+            print(f"    ✓ Frida attached to {package_name}")
+        except Exception as e:
+            print(f"    ⚠ Frida setup failed: {e}. Continuing with Logcat only.")
 
 
 def _collect_logcat():
@@ -299,15 +361,33 @@ def _parse_log_line(line: str) -> str:
     return None
 
 
+def _on_frida_message(message, data):
+    """Handle messages from Frida script"""
+    global _traces
+    if message['type'] == 'send':
+        payload = message['payload']
+        # Map Frida event types to our trace format
+        event_type = payload.get('type')
+        if event_type:
+            _traces.append(f"FRIDA_{event_type}")
+
+
 def _stop_trace_collection() -> list[str]:
     """Stop trace collection and return collected traces"""
-    global _is_collecting, _logcat_process, _traces
+    global _is_collecting, _logcat_process, _traces, _frida_session
 
     _is_collecting = False
 
     if _logcat_process:
         _logcat_process.terminate()
         _logcat_process = None
+
+    if _frida_session:
+        try:
+            _frida_session.detach()
+        except:
+            pass
+        _frida_session = None
 
     time.sleep(1)  # Allow thread to finish
 
@@ -324,12 +404,19 @@ def _stop_trace_collection() -> list[str]:
 
 def _cleanup():
     """Cleanup resources"""
-    global _is_collecting, _logcat_process
+    global _is_collecting, _logcat_process, _frida_session
 
     _is_collecting = False
     if _logcat_process:
         _logcat_process.terminate()
         _logcat_process = None
+    
+    if _frida_session:
+        try:
+            _frida_session.detach()
+        except:
+            pass
+        _frida_session = None
 
 
 def _get_mock_traces() -> list[str]:

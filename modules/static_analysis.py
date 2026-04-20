@@ -1,4 +1,8 @@
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 
 from androguard.core import dex
 from androguard.misc import AnalyzeAPK
@@ -24,10 +28,19 @@ SENSITIVE_PERMISSIONS = {
 URL_PATTERN = r"https?://[^\s/$.?#].[^\s]*"
 IP_PATTERN = r"\b(?:\d{1,3}\.){3}\d{1,3}\b"
 
+# Secrets Patterns
+SECRET_PATTERNS = {
+    "Google_API_Key": r"AIza[0-9A-Za-z-_]{35}",
+    "AWS_Access_Key": r"AKIA[0-9A-Z]{16}",
+    "Firebase_URL": r"https://.*\.firebaseio\.com",
+    "Slack_Webhook": r"https://hooks\.slack\.com/services/T[a-zA-Z0-9_]+/B[a-zA-Z0-9_]+/[a-zA-Z0-9_]+",
+    "Generic_Secret": r"(?i)(key|secret|password|token|auth)[^a-zA-Z0-9].{0,20}[a-zA-Z0-9]{20,}",
+}
+
 
 def run(apk_path) -> dict:
     """
-    Extract static features from APK using Androguard
+    Extract static features from APK using Androguard and Apktool
 
     Args:
         apk_path: Path to APK file
@@ -59,7 +72,10 @@ def run(apk_path) -> dict:
         network_indicators = _extract_network_indicators(dvm_list)
         certificate_info = _extract_certificate_info(apk)
         
-        risk_score = _calculate_risk_score(all_permissions, sensitive_apis, network_indicators, certificate_info)
+        # New Deep Static Analysis via Apktool
+        secrets = _scan_for_secrets(apk_path)
+        
+        risk_score = _calculate_risk_score(all_permissions, sensitive_apis, network_indicators, certificate_info, secrets)
 
         result = {
             "package_name": package_name,
@@ -76,6 +92,7 @@ def run(apk_path) -> dict:
             "sensitive_apis": sensitive_apis,
             "network_indicators": network_indicators,
             "certificate_info": certificate_info,
+            "secrets": secrets,
             "static_risk_score": risk_score,
             "risk_level": _get_risk_level(risk_score),
         }
@@ -84,6 +101,7 @@ def run(apk_path) -> dict:
         print(f"  ✓ App Name: {app_name}")
         print(f"  ✓ Permissions: {len(all_permissions)} ({len(sensitive_perms)} sensitive)")
         print(f"  ✓ Network: Found {len(network_indicators['urls'])} URLs and {len(network_indicators['ips'])} IPs")
+        print(f"  ✓ Secrets: Found {len(secrets)} potential secrets/keys")
         print(f"  ✓ Signature: {certificate_info['issuer']} ({'Trusted' if not certificate_info['is_suspicious'] else '⚠️ SUSPICIOUS'})")
         print(f"  ✓ Static Risk Score: {risk_score}/100 ({result['risk_level']})")
 
@@ -99,11 +117,67 @@ def run(apk_path) -> dict:
             "sensitive_permissions": [],
             "network_indicators": {"urls": [], "ips": []},
             "certificate_info": {"issuer": "unknown", "is_suspicious": True},
+            "secrets": [],
             "activities": [],
             "services": [],
             "receivers": [],
             "error": str(exception),
         }
+
+
+def _scan_for_secrets(apk_path: str) -> list[dict]:
+    """Decompile APK using apktool and scan for secrets in resources and code"""
+    print("  → Running Deep Secret Scanning (Apktool)...")
+    secrets_found = []
+    
+    # Create temporary directory for decompilation
+    temp_dir = tempfile.mkdtemp()
+    
+    try:
+        # Run apktool
+        subprocess.run(
+            ["apktool", "d", apk_path, "-o", temp_dir, "-f"],
+            capture_output=True,
+            timeout=120
+        )
+        
+        # Walk through the decompiled files
+        for root, dirs, files in os.walk(temp_dir):
+            for file in files:
+                if file.endswith((".xml", ".smali", ".json", ".txt")):
+                    file_path = os.path.join(root, file)
+                    try:
+                        with open(file_path, "r", errors="ignore") as f:
+                            content = f.read()
+                            
+                            for label, pattern in SECRET_PATTERNS.items():
+                                matches = re.findall(pattern, content)
+                                for match in matches:
+                                    # Basic deduplication and cleanup
+                                    secrets_found.append({
+                                        "type": label,
+                                        "file": os.path.relpath(file_path, temp_dir),
+                                        "value": match[:10] + "..." # Mask for privacy/security
+                                    })
+                    except:
+                        continue
+                        
+    except Exception as e:
+        print(f"    ⚠ Secret scanning failed: {e}")
+    finally:
+        # Cleanup
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        
+    # Deduplicate results
+    unique_secrets = []
+    seen = set()
+    for s in secrets_found:
+        key = (s["type"], s["value"])
+        if key not in seen:
+            seen.add(key)
+            unique_secrets.append(s)
+            
+    return unique_secrets[:15] # Return top 15
 
 
 def _extract_certificate_info(apk) -> dict:
@@ -221,14 +295,18 @@ def _detect_sensitive_apis(dvm_list: list[dex.DEX]) -> dict[str, list[str]]:
 
 
 def _calculate_risk_score(
-    permissions: list[str], sensitive_apis: dict[str, list[str]], network_indicators: dict, certificate_info: dict
+    permissions: list[str], sensitive_apis: dict[str, list[str]], network_indicators: dict, certificate_info: dict, secrets: list[dict]
 ) -> int:
     """Calculate static risk score (0-100) with improved sensitivity"""
     score = 0
 
-    # Certificate scoring (New!)
+    # Certificate scoring
     if certificate_info["is_suspicious"]:
         score += 25  # Big penalty for debug/untrusted certs
+
+    # Secret scanning scoring (New!)
+    if secrets:
+        score += len(secrets) * 15 # 15 points for every hardcoded secret/API key
 
     # Individual permission scoring
     sensitive_list = [p for p in permissions if p in SENSITIVE_PERMISSIONS]
