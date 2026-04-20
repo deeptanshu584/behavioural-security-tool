@@ -1,53 +1,92 @@
-# Behavioural Security Analysis Tool for Android APKs
+# 🛡️ Behavioural Security Analysis Tool (Kali Elite Edition)
 
-**Institute:** Manipal Institute of Technology\
-**Authors:** Ahmed Sahigara, Deeptanshu Shekhawat, Shrihari NG
-
----
-
-## Project Overview
-
-A hybrid and explainable security analysis system for Android applications.  
-Combines **static** and **dynamic** analysis to detect suspicious behaviors through sequence modeling and anomaly detection.
+**Project Maturity:** 9/10 (Professional Research Grade)  
+**Platform:** Kali Linux / Android (Physical & Emulator)
 
 ---
 
-## Features
+## 🚀 Overview
+A high-powered, hybrid security analysis suite for Android applications. This tool combines static decompilation, deep API hooking, and live network forensics to detect suspicious behaviors that standard scanners miss.
 
-- Static analysis via **Androguard**
-- Dynamic log collection from emulator / Frida
-- Sequence modeling (n-gram)
-- Lightweight anomaly detection (Isolation Forest)
-- Explainable alerts with actionable insights
+Originally built for PowerShell, this **Elite Edition** has been re-engineered for Kali Linux to leverage professional-grade security tooling.
 
 ---
 
-## CLI Usage
+## ✨ Key Features
 
-1. Activate virtual environment
+### 1. 🔍 Deep Static Analysis
+*   **Apktool Integration:** Automatically decompiles APKs to scan resource files and Smali code.
+*   **Secret Scanning:** Pattern-matching engine to detect hardcoded **AWS Keys, Google API Keys, Firebase URLs, and Slack Webhooks**.
+*   **Manifest Auditing:** Automated risk scoring based on permission combinations.
 
-2. Install python dependencies
+### 2. 🧠 Dynamic Behavioral Interrogation
+*   **Frida Instrumentation:** Hooks directly into the Android Runtime (ART) to monitor SMS, Cryptography, and File System calls in real-time.
+*   **SSL Pinning Bypass:** Automatically disables certificate pinning, allowing you to intercept and read encrypted HTTPS traffic.
+*   **Stealth Mode:** Implements anti-analysis evasion by hiding root access, Frida strings, and debug properties from the malware.
 
+### 3. 🌐 Global Threat Intelligence
+*   **The Global Brain:** Integrated with **VirusTotal API** for file hash reputation.
+*   **Infrastructure Check:** Cross-references extracted IP addresses with **AbuseIPDB** to identify known malicious Command & Control (C2) servers.
+
+### 4. ⚡ Intelligent Automation
+*   **Intelligent UI Fuzzer:** Replaces random clicking with a UI-aware engine that targets "Allow," "Accept," and "Login" buttons to trigger payloads.
+*   **Live PCAP Capture:** Triggers `tcpdump` on the device to capture raw network traffic for forensic analysis.
+*   **Doctor Command:** A built-in diagnostic tool (`python main.py doctor`) to verify environment and device readiness.
+
+---
+
+## 🛠️ Installation & Setup
+
+### 1. Prerequisites (Kali Linux)
 ```bash
+sudo apt update && sudo apt install apktool jadx tcpdump aapt -y
 pip install -r requirements.txt
 ```
 
-3. Explore available commands
+### 2. Device Setup
+1. Connect your Android device via USB (with Root access).
+2. Start the Frida server on the device:
+   ```bash
+   adb push frida-server /data/local/tmp/
+   adb shell "su -c /data/local/tmp/frida-server &"
+   ```
 
+### 3. API Keys (Optional but Recommended)
 ```bash
-python main.py --help # Lists available commands
-python main.py analyze data/sample_apks/FastClean.apk
-python main.py report
-python main.py version
+export VIRUSTOTAL_API_KEY="your_key"
+export ABUSEIPDB_API_KEY="your_key"
 ```
 
-## TODO
+---
 
-| **Module**                                 | **Objective**                                                                                                 | **Tools / Frameworks**                                                   | **Current Status**                                    | **Next Steps (Next 2–3 Weeks)**                                                                                               |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| **1. Static Analysis Module**              | Extract app metadata (permissions, intents, activities) and identify potential risks.                         | Python, **Androguard**, JSON parser                                      | [ ] Concept finalized<br> Scripts not yet implemented | - Implement permission & intent parser.<br>- Correlate static data with runtime traces.                                       |
-| **2. Dynamic Analysis Module**             | Execute APKs in a controlled environment and capture behavioral logs (API calls, network access, sensor use). | **ADB**, **Android Emulator (AVD / Genymotion)**, **Frida**, Bash/Python | [ ] Setup understood<br> Emulator testing pending     | - Set up emulator + ADB connection.<br>- Automate app execution (`adb monkey`).<br>- Collect `logcat` traces for sample apps. |
-| **3. Sequence Extraction & Preprocessing** | Convert raw logs into structured API call sequences and short n-grams to preserve temporal order.             | Python, Regex, Pandas/Numpy                                              | [ ] Pending                                           | - Write log parser.<br>- Generate n-gram sequences.<br>- Prepare training data for ML model.                                  |
-| **4. Anomaly Detection & Modeling**        | Detect suspicious behavioral patterns using unsupervised learning.                                            | **Scikit-learn** (Isolation Forest, One-Class SVM)                       | [ ] Pending                                           | - Implement anomaly detection pipeline.<br>- Train on small benign dataset.<br>- Test with known malware APKs.                |
-| **5. Explainability & Alert System**       | Provide clear, human-readable explanations and suggested actions for each detection.                          | Python (Rule-based engine), Simple CLI/UI                                | [ ] Concept ready                                     | - Implement rule-based templates.<br>- Integrate with detection output.<br>- Generate example alert messages.                 |
-| **6. Evaluation & Testing**                | Validate detection accuracy, false positives, and runtime overhead.                                           | Public / curated APK datasets (e.g. AndroZoo)                            | [ ] Planned                                           | - Collect 10 benign + 10 malicious APKs.<br>- Measure detection precision, recall, and CPU overhead.                          |
+## 📖 Usage
+
+### Run System Check
+Ensure your environment and device are correctly configured:
+```bash
+python main.py doctor
+```
+
+### Analyze an APK
+```bash
+python main.py analyze path/to/malware.apk
+```
+
+### View Latest Report
+```bash
+python main.py report --detailed
+```
+
+---
+
+## 📊 Risk Scoring Logic
+The tool generates a **Static Risk Score** (0-100) and a **Behavioral Verdict** based on:
+*   **Sensitive API Patterns:** (e.g., Reading Contacts + Connecting to Network).
+*   **Frida Hooks:** Detection of hidden shell executions or encryption.
+*   **Reputation:** Known malicious hashes or IP addresses.
+*   **Secrets:** Presence of leaked developer credentials.
+
+---
+
+**Authors:** Ahmed Sahigara, Deeptanshu Shekhawat, Shrihari NG  
+**Institute:** Manipal Institute of Technology
