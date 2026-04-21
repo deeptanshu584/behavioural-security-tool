@@ -1,14 +1,7 @@
-# 🛡️ Behavioural Security Analysis Tool (Kali Elite Edition)
-
-**Project Maturity:** 9/10 (Professional Research Grade)  
-**Platform:** Kali Linux / Android (Physical & Emulator)
-
----
+# 🛡️ Behavioural Security Analysis Tool
 
 ## 🚀 Overview
 A high-powered, hybrid security analysis suite for Android applications. This tool combines static decompilation, deep API hooking, and live network forensics to detect suspicious behaviors that standard scanners miss.
-
-Originally built for PowerShell, this **Elite Edition** has been re-engineered for Kali Linux to leverage professional-grade security tooling.
 
 ---
 
@@ -25,11 +18,11 @@ Originally built for PowerShell, this **Elite Edition** has been re-engineered f
 *   **Stealth Mode:** Implements anti-analysis evasion by hiding root access, Frida strings, and debug properties from the malware.
 
 ### 3. 🌐 Global Threat Intelligence
-*   **The Global Brain:** Integrated with **VirusTotal API** for file hash reputation.
+*   **Global Reputation:** Integrated with **VirusTotal API** for file hash reputation.
 *   **Infrastructure Check:** Cross-references extracted IP addresses with **AbuseIPDB** to identify known malicious Command & Control (C2) servers.
 
 ### 4. ⚡ Intelligent Automation
-*   **Intelligent UI Fuzzer:** Replaces random clicking with a UI-aware engine that targets "Allow," "Accept," and "Login" buttons to trigger payloads.
+*   **Intelligent UI Fuzzer:** Targets "Allow," "Accept," and "Login" buttons to trigger payloads.
 *   **Live PCAP Capture:** Triggers `tcpdump` on the device to capture raw network traffic for forensic analysis.
 *   **Doctor Command:** A built-in diagnostic tool (`python main.py doctor`) to verify environment and device readiness.
 
@@ -37,7 +30,7 @@ Originally built for PowerShell, this **Elite Edition** has been re-engineered f
 
 ## 🛠️ Installation & Setup
 
-### 1. Prerequisites (Kali Linux)
+### 1. Prerequisites
 ```bash
 sudo apt update && sudo apt install apktool jadx tcpdump aapt -y
 pip install -r requirements.txt
@@ -85,8 +78,3 @@ The tool generates a **Static Risk Score** (0-100) and a **Behavioral Verdict** 
 *   **Frida Hooks:** Detection of hidden shell executions or encryption.
 *   **Reputation:** Known malicious hashes or IP addresses.
 *   **Secrets:** Presence of leaked developer credentials.
-
----
-
-**Authors:** Ahmed Sahigara, Deeptanshu Shekhawat, Shrihari NG  
-**Institute:** Manipal Institute of Technology
